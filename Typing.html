@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VibeTyper | Zero to GOAT</title>
+    <style>
+        /* --- CSS: The Visual Vibe --- */
+        :root {
+            --bg-color: #0f172a;
+            --text-color: #f8fafc;
+            --accent: #6366f1;
+            --accent-hover: #4f46e5;
+            --correct: #4ade80;
+            --incorrect: #f87171;
+            --streak-glow: 0 0 0px transparent; /* Dynamic variable */
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        /* Menu UI */
+        #menu-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            background: #1e293b;
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        select, button {
+            padding: 15px;
+            font-size: 1.2rem;
+            border-radius: 8px;
+            border: none;
+            background: #334155;
+            color: white;
+            cursor: pointer;
+            width: 100%;
+        }
+
+        button.primary {
+            background: var(--accent);
+            font-weight: bold;
+            transition: 0.3s;
+        }
+
+        button.primary:hover {
+            background: var(--accent-hover);
+            transform: scale(1.05);
+        }
+
+        /* Game UI */
+        #game-screen {
+            display: none;
+            text-align: center;
+            width: 100%;
+            max-width: 900px;
+        }
+
+        #controls {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 30px;
+            background: #1e293b;
+            padding: 15px;
+            border-radius: 10px;
+        }
+
+        .stat-box { font-size: 1.2rem; font-weight: bold; }
+        .streak { color: #fbbf24; text-shadow: var(--streak-glow); transition: 0.2s; }
+
+        #lyric-display {
+            font-size: 3rem;
+            margin: 40px 0;
+            letter-spacing: 2px;
+            min-height: 80px;
+            text-shadow: var(--streak-glow);
+        }
+
+        .correct { color: var(--correct); text-shadow: 0 0 10px var(--correct); }
+        .incorrect { color: var(--incorrect); background-color: #451a1a; }
+
+        #typing-input { opacity: 0; position: absolute; z-index: -999; }
+    </style>
+</head>
+<body>
+
+    <!-- MAIN MENU SCREEN -->
+    <div id="menu-screen">
+        <h1>🎵 VibeTyper 🎵</h1>
+        <p>From Zero to GOAT Level</p>
+        
+        <select id="track-select">
+            <option value="level1">Level 1: Chill Lo-Fi Beat (Slow)</option>
+            <option value="level2">Level 2: Epic Synthwave (Medium)</option>
+        </select>
+
+        <button class="primary" id="start-btn" disabled>Loading Audio Engine...</button>
+    </div>
+
+    <!-- GAMEPLAY SCREEN -->
+    <div id="game-screen">
+        <div id="controls">
+            <div class="stat-box">WPM: <span id="wpm-display">0</span></div>
+            
+            <!-- Flex Controls: Speed Adjustment -->
+            <div>
+                Speed: 
+                <select id="speed-select">
+                    <option value="0.5">0.5x (Practice)</option>
+                    <option value="1.0" selected>1.0x (Normal)</option>
+                    <option value="1.25">1.25x (Hard)</option>
+                    <option value="1.5">1.5x (GOAT)</option>
+                </select>
+            </div>
+
+            <div class="stat-box streak">Streak: <span id="streak-display">0</span>🔥</div>
+        </div>
+
+        <div id="lyric-display">Waiting for beat...</div>
+        <input type="text" id="typing-input" disabled>
+        
+        <button style="margin-top: 50px; width: 200px;" id="exit-btn">Quit Track</button>
+    </div>
+
+    <!-- Hidden YouTube Player -->
+    <div id="player" style="display: none;"></div>
+
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <script>
+        // --- THE TRACK LIBRARY (Multi-Level JSON) ---
+        const trackLibrary = {
+            "level1": {
+                id: '5qap5aO4i9A', // Lo-Fi Beat
+                lyrics: [
+                    { time: 2, text: "Focus your mind" },
+                    { time: 6, text: "Feel the rhythm flow" },
+                    { time: 10, text: "Keys strike like rain" },
+                    { time: 14, text: "Smooth and steady now" }
+                ]
+            },
+            "level2": {
+                id: 'MV_3Dpw-BRY', // Synthwave Beat
+                lyrics: [
+                    { time: 2, text: "System online" },
+                    { time: 5, text: "Hack the mainframe" },
+                    { time: 8, text: "Digital adrenaline" },
+                    { time: 11, text: "Overclock the CPU" }
+                ]
+            }
+        };
+
+        // --- GLOBAL VARIABLES ---
+        let player;
+        let currentTrack;
+        let currentLineIndex = 0;
+        let syncInterval;
+        let startTime;
+        let isTyping = false;
+        let comboStreak = 0;
+
+        // UI Elements
+        const menuScreen = document.getElementById('menu-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const startBtn = document.getElementById('start-btn');
+        const exitBtn = document.getElementById('exit-btn');
+        const trackSelect = document.getElementById('track-select');
+        const speedSelect = document.getElementById('speed-select');
+        
+        const lyricDisplay = document.getElementById('lyric-display');
+        const typingInput = document.getElementById('typing-input');
+        const wpmDisplay = document.getElementById('wpm-display');
+        const streakDisplay = document.getElementById('streak-display');
+
+        // --- YOUTUBE ENGINE ---
+        function onYouTubeIframeAPIReady() {
+            player = new YT.Player('player', {
+                height: '0', width: '0',
+                videoId: trackLibrary['level1'].id, // Default load
+                events: { 'onReady': () => { 
+                    startBtn.innerText = "Start Track ▶️";
+                    startBtn.disabled = false;
+                }}
+            });
+        }
+
+        // --- GAME STATE MANAGEMENT ---
+        startBtn.addEventListener('click', () => {
+            const selectedLevel = trackSelect.value;
+            currentTrack = trackLibrary[selectedLevel];
+            
+            // Switch UI
+            menuScreen.style.display = 'none';
+            gameScreen.style.display = 'block';
+            
+            // Reset Game Variables
+            currentLineIndex = 0;
+            comboStreak = 0;
+            wpmDisplay.innerText = "0";
+            updateStreakUI();
+            
+            // Load and play the chosen track
+            player.loadVideoById(currentTrack.id);
+            applySpeedControl();
+            
+            startGameLoop();
+        });
+
+        exitBtn.addEventListener('click', () => {
+            clearInterval(syncInterval);
+            player.stopVideo();
+            gameScreen.style.display = 'none';
+            menuScreen.style.display = 'flex';
+        });
+
+        speedSelect.addEventListener('change', applySpeedControl);
+
+        function applySpeedControl() {
+            const speed = parseFloat(speedSelect.value);
+            player.setPlaybackRate(speed);
+        }
+
+        // --- THE PERFECT SYNC ENGINE ---
+        function startGameLoop() {
+            lyricDisplay.innerHTML = "<span style='color: #64748b;'>Syncing to the beat...</span>";
+            typingInput.disabled = true;
+
+            syncInterval = setInterval(() => {
+                const currentTime = player.getCurrentTime();
+                const nextLyricTime = currentTrack.lyrics[currentLineIndex].time;
+
+                if (currentTime >= nextLyricTime) {
+                    clearInterval(syncInterval); // Pause loop
+                    typingInput.disabled = false;
+                    typingInput.focus();
+                    renderLyric(); 
+                }
+            }, 100);
+        }
+
+        // --- TYPING & GAMIFICATION LOGIC ---
+        function renderLyric() {
+            lyricDisplay.innerHTML = '';
+            typingInput.value = ''; 
+            isTyping = false; 
+            
+            const text = currentTrack.lyrics[currentLineIndex].text;
+            text.split('').forEach(char => {
+                const span = document.createElement('span');
+                span.innerText = char;
+                lyricDisplay.appendChild(span);
+            });
+        }
+
+        typingInput.addEventListener('input', (e) => {
+            if (!isTyping) { startTime = new Date(); isTyping = true; }
+
+            const arrayLyric = lyricDisplay.querySelectorAll('span');
+            const arrayValue = typingInput.value.split('');
+            let correctKeystrokes = 0;
+            let madeMistake = false;
+
+            arrayLyric.forEach((span, index) => {
+                const char = arrayValue[index];
+                if (char == null) {
+                    span.classList.remove('correct', 'incorrect');
+                } else if (char === span.innerText) {
+                    span.classList.add('correct');
+                    span.classList.remove('incorrect');
+                    correctKeystrokes++;
+                } else {
+                    span.classList.remove('correct');
+                    span.classList.add('incorrect');
+                    madeMistake = true;
+                }
+            });
+
+            // Gamification: Combo Streaks!
+            if (madeMistake && e.inputType !== 'deleteContentBackward') {
+                comboStreak = 0; // Reset streak on error
+                document.body.style.backgroundColor = "#451a1a"; // Flash red
+                setTimeout(() => document.body.style.backgroundColor = "var(--bg-color)", 150);
+            } else if (correctKeystrokes > 0 && !madeMistake) {
+                comboStreak++;
+            }
+            updateStreakUI();
+
+            // Calculate WPM
+            const timeElapsed = (new Date() - startTime) / 1000 / 60; 
+            const wpm = Math.round((correctKeystrokes / 5) / timeElapsed);
+            if (wpm > 0 && wpm !== Infinity) wpmDisplay.innerText = wpm;
+
+            // Check if line is complete
+            if (correctKeystrokes === currentTrack.lyrics[currentLineIndex].text.length) {
+                currentLineIndex++;
+                if (currentLineIndex < currentTrack.lyrics.length) {
+                    startGameLoop(); // Wait for next beat
+                } else {
+                    lyricDisplay.innerHTML = "<span class='correct'>TRACK CLEARED! GOAT STATUS 🔥</span>";
+                    typingInput.disabled = true;
+                    player.pauseVideo(); 
+                }
+            }
+        });
+
+        function updateStreakUI() {
+            streakDisplay.innerText = comboStreak;
+            // The higher the streak, the brighter the gold neon glow
+            const glowIntensity = Math.min(comboStreak * 2, 20); 
+            document.documentElement.style.setProperty('--streak-glow', `0 0 ${glowIntensity}px #fbbf24`);
+        }
+
+        // Keep input focused
+        document.addEventListener('click', (e) => {
+            if (gameScreen.style.display === 'block' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SELECT') {
+                typingInput.focus();
+            }
+        });
+    </script>
+</body>
+</html>
